@@ -2,10 +2,24 @@
   "items": [
     {
       "date": "2026-12-22",
-      "title": { "hu": "Elindult a STOCK TUNEL", "en": "STOCK TUNEL is live" },
+      "title": {
+        "hu": "Bővült a kínálat: 37 piac",
+        "en": "More markets: 37 in total"
+      },
       "text": {
-        "hu": "Tíz piac egy helyen: devizák, a Dow Jones, a Starbucks, arany, ezüst, földgáz és Bitcoin. A Bitcoin ára élőben frissül, a többi piac néhány percenként.",
-        "en": "Ten markets in one place: currencies, the Dow Jones, Starbucks, gold, silver, natural gas and Bitcoin. Bitcoin updates live, the other markets every few minutes."
+        "hu": "Új nyersanyagok (kávé, kakaó, cukor, búza, kukorica, kőolaj, réz, platina), indexek (S&P 500, Nasdaq, DAX, Euro Stoxx 50, BUX), részvények (Apple, Microsoft, Nvidia, Google, Amazon, Tesla, OTP, MOL, Richter), az Ethereum és új forintos devizapárok. A keresőbe ékezet nélkül is írhatsz.",
+        "en": "New commodities (coffee, cocoa, sugar, wheat, corn, crude oil, copper, platinum), indices (S&P 500, Nasdaq, DAX, Euro Stoxx 50, BUX), stocks (Apple, Microsoft, Nvidia, Google, Amazon, Tesla, OTP, MOL, Richter), Ethereum and new forint currency pairs."
+      }
+    },
+    {
+      "date": "2026-12-22",
+      "title": {
+        "hu": "Elindult a STOCK TUNEL",
+        "en": "STOCK TUNEL is live"
+      },
+      "text": {
+        "hu": "Devizák, indexek, részvények, nyersanyagok és kriptopénzek egy helyen, rendes tőzsdei diagramokkal. A Bitcoin ára élőben frissül, a többi piac néhány percenként.",
+        "en": "Currencies, indices, stocks, commodities and crypto in one place, with proper market charts. Bitcoin updates live, the other markets every few minutes."
       }
     }
   ]

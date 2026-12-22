@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Fetch market data for STOCK TUNEL and write data/markets.json.
+"""Fetch market data for STOCK TUNEL.
 
-Runs in GitHub Actions every ~10 minutes (and locally for testing).
-Source: Yahoo Finance public chart endpoint (no API key). Exchange data
-may be delayed (typically ~15 minutes for US stocks and futures).
-Bitcoin is additionally streamed live in the browser from Binance.
+Writes data/markets.json (summary for the list) and data/series/<id>.json
+(chart candles). Runs in GitHub Actions every ~10 minutes and locally.
+
+Source: Yahoo Finance public chart endpoint (no API key). Exchange data may
+be delayed (typically ~15 minutes). Bitcoin is also streamed live in the
+browser from Binance.
+
+Short ranges (1D, 1W, 1M) are refreshed on every run. Long ranges (1Y, 5Y)
+barely change, so they are reused from the currently published site for up
+to LONG_TTL seconds; this keeps the request count low.
 """
 import json
 import time
@@ -12,120 +18,160 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+SITE = "https://stock-tunel.github.io"
+LONG_TTL = 6 * 3600
+
+# id, Yahoo symbol, name HU, name EN, group, decimals, extra search words
 MARKETS = [
-    # id, Yahoo symbol, name HU, name EN, group, decimals
-    ("eurhuf", "EURHUF=X", "EUR / HUF", "EUR / HUF", "fx", 2),
-    ("eurusd", "EURUSD=X", "EUR / USD", "EUR / USD", "fx", 4),
-    ("eurjpy", "EURJPY=X", "EUR / JPY", "EUR / JPY", "fx", 2),
-    ("eurgbp", "EURGBP=X", "EUR / GBP", "EUR / GBP", "fx", 4),
-    ("dji", "^DJI", "Dow Jones", "Dow Jones", "index", 0),
-    ("sbux", "SBUX", "Starbucks", "Starbucks", "stock", 2),
-    ("btc", "BTC-USD", "Bitcoin", "Bitcoin", "crypto", 0),
-    ("natgas", "NG=F", "Földgáz", "Natural Gas", "commodity", 3),
-    ("gold", "GC=F", "Arany", "Gold", "commodity", 1),
-    ("silver", "SI=F", "Ezüst", "Silver", "commodity", 2),
+    # currencies
+    ("eurhuf", "EURHUF=X", "EUR / HUF", "EUR / HUF", "fx", 2, "euro forint"),
+    ("usdhuf", "USDHUF=X", "USD / HUF", "USD / HUF", "fx", 2, "dollár dollar forint"),
+    ("chfhuf", "CHFHUF=X", "CHF / HUF", "CHF / HUF", "fx", 2, "svájci frank swiss franc forint"),
+    ("gbphuf", "GBPHUF=X", "GBP / HUF", "GBP / HUF", "fx", 2, "font sterling pound forint"),
+    ("eurusd", "EURUSD=X", "EUR / USD", "EUR / USD", "fx", 4, "euro dollár dollar"),
+    ("eurjpy", "EURJPY=X", "EUR / JPY", "EUR / JPY", "fx", 2, "euro jen yen"),
+    ("eurgbp", "EURGBP=X", "EUR / GBP", "EUR / GBP", "fx", 4, "euro font pound"),
+    # indices
+    ("dji", "^DJI", "Dow Jones", "Dow Jones", "index", 0, "usa amerika wall street"),
+    ("spx", "^GSPC", "S&P 500", "S&P 500", "index", 0, "sp500 usa amerika"),
+    ("ndx", "^IXIC", "Nasdaq", "Nasdaq", "index", 0, "technológia tech usa"),
+    ("dax", "^GDAXI", "DAX", "DAX", "index", 0, "német germany németország"),
+    ("sx5e", "^STOXX50E", "Euro Stoxx 50", "Euro Stoxx 50", "index", 0, "európa europe"),
+    ("bux", "^BUX.BD", "BUX", "BUX", "index", 0, "budapest magyar tőzsde hungary"),
+    # stocks
+    ("aapl", "AAPL", "Apple", "Apple", "stock", 2, "iphone"),
+    ("msft", "MSFT", "Microsoft", "Microsoft", "stock", 2, "windows"),
+    ("nvda", "NVDA", "Nvidia", "Nvidia", "stock", 2, "chip videókártya gpu"),
+    ("googl", "GOOGL", "Alphabet (Google)", "Alphabet (Google)", "stock", 2, "google youtube"),
+    ("amzn", "AMZN", "Amazon", "Amazon", "stock", 2, "webshop"),
+    ("tsla", "TSLA", "Tesla", "Tesla", "stock", 2, "autó car elektromos"),
+    ("sbux", "SBUX", "Starbucks", "Starbucks", "stock", 2, "kávézó coffee"),
+    ("otp", "OTP.BD", "OTP Bank", "OTP Bank", "stock", 0, "bank magyar budapest"),
+    ("mol", "MOL.BD", "MOL", "MOL", "stock", 0, "olaj benzin magyar budapest"),
+    ("richter", "RICHTER.BD", "Richter Gedeon", "Gedeon Richter", "stock", 0, "gyógyszer pharma magyar budapest"),
+    # crypto
+    ("btc", "BTC-USD", "Bitcoin", "Bitcoin", "crypto", 0, "btc kripto"),
+    ("eth", "ETH-USD", "Ethereum", "Ethereum", "crypto", 2, "eth ether kripto"),
+    # commodities
+    ("gold", "GC=F", "Arany", "Gold", "commodity", 1, "gold arany nemesfém"),
+    ("silver", "SI=F", "Ezüst", "Silver", "commodity", 2, "silver ezüst nemesfém"),
+    ("platinum", "PL=F", "Platina", "Platinum", "commodity", 1, "platinum nemesfém"),
+    ("copper", "HG=F", "Réz", "Copper", "commodity", 3, "copper fém"),
+    ("wti", "CL=F", "Kőolaj (WTI)", "Crude oil (WTI)", "commodity", 2, "olaj oil crude"),
+    ("brent", "BZ=F", "Kőolaj (Brent)", "Crude oil (Brent)", "commodity", 2, "olaj oil crude"),
+    ("natgas", "NG=F", "Földgáz", "Natural gas", "commodity", 3, "gáz gas"),
+    ("coffee", "KC=F", "Kávé", "Coffee", "commodity", 2, "coffee kávé arabica"),
+    ("cocoa", "CC=F", "Kakaó", "Cocoa", "commodity", 0, "cocoa csokoládé chocolate"),
+    ("sugar", "SB=F", "Cukor", "Sugar", "commodity", 2, "sugar"),
+    ("wheat", "ZW=F", "Búza", "Wheat", "commodity", 2, "wheat gabona"),
+    ("corn", "ZC=F", "Kukorica", "Corn", "commodity", 2, "corn gabona"),
 ]
 
-# chart range id -> (Yahoo range, Yahoo interval)
-RANGES = {
-    "1D": ("1d", "5m"),
-    "1W": ("5d", "30m"),
-    "1M": ("1mo", "1h"),
-    "1Y": ("1y", "1d"),
-    "5Y": ("5y", "1wk"),
+RANGES = {  # chart range id -> (Yahoo range, Yahoo interval, long?)
+    "1D": ("1d", "5m", False),
+    "1W": ("5d", "30m", False),
+    "1M": ("1mo", "1h", False),
+    "1Y": ("1y", "1d", True),
+    "5Y": ("5y", "1wk", True),
 }
 
 UA = "Mozilla/5.0"  # Yahoo rejects some long browser strings and curl-like agents
 
 
-def chart(symbol, rng, interval):
-    url = (
-        "https://query1.finance.yahoo.com/v8/finance/chart/"
-        + urllib.parse.quote(symbol)
-        + f"?range={rng}&interval={interval}&includePrePost=false"
-    )
+def get_json(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        return json.load(r)["chart"]["result"][0]
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def chart(symbol, rng, interval):
+    url = (f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol)}"
+           f"?range={rng}&interval={interval}&includePrePost=false")
+    return get_json(url)["chart"]["result"][0]
 
 
 def candles(res):
     ts = res.get("timestamp") or []
     q = (res.get("indicators", {}).get("quote") or [{}])[0]
-    out = []
+    out, seen = [], set()
     for i, t in enumerate(ts):
         try:
             o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
-        except (KeyError, IndexError):
+        except (KeyError, IndexError, TypeError):
             continue
-        if None in (o, h, l, c):
+        if None in (o, h, l, c) or t in seen:
             continue
+        seen.add(t)
         out.append([t, round(o, 6), round(h, 6), round(l, 6), round(c, 6)])
+    out.sort(key=lambda r: r[0])
     return out
 
 
+def published(mid):
+    """Series currently live on the site, used to reuse long ranges."""
+    try:
+        return get_json(f"{SITE}/data/series/{mid}.json?t={int(time.time())}", timeout=10)
+    except Exception:
+        return {}
+
+
 def main():
-
-
     root = Path(__file__).resolve().parent.parent
-    old = {}
-    old_file = root / "data" / "markets.json"
-    if old_file.exists():
-        try:
-            old = {m["id"]: m for m in json.loads(old_file.read_text())["markets"]}
-            for k, m in old.items():
-                f = root / "data" / "series" / f"{k}.json"
-                m["series"] = json.loads(f.read_text())["series"] if f.exists() else {}
-        except Exception:
-            old = {}
-
-    markets = []
-    for mid, sym, hu, en, group, dec in MARKETS:
-        entry = {"id": mid, "symbol": sym, "name": {"hu": hu, "en": en},
-                 "group": group, "decimals": dec, "series": {}}
-        try:
-            for rid, (rng, itv) in RANGES.items():
-                res = chart(sym, rng, itv)
-                entry["series"][rid] = candles(res)
-                if rid == "1D":
-                    m = res["meta"]
-                    entry["price"] = m.get("regularMarketPrice")
-                    entry["prevClose"] = m.get("chartPreviousClose") or m.get("previousClose")
-                    entry["currency"] = m.get("currency")
-                    entry["marketTime"] = m.get("regularMarketTime")
-                    entry["dayHigh"] = m.get("regularMarketDayHigh")
-                    entry["dayLow"] = m.get("regularMarketDayLow")
-                    entry["yearHigh"] = m.get("fiftyTwoWeekHigh")
-                    entry["yearLow"] = m.get("fiftyTwoWeekLow")
-                time.sleep(0.4)
-            entry["ok"] = True
-        except Exception as e:  # keep the last good data instead of a blank card
-            print(f"WARN {sym}: {e}")
-            if mid in old:
-                entry = old[mid]
-                entry["ok"] = False
-            else:
-                entry["ok"] = False
-        markets.append(entry)
-
-    now = int(time.time())
     out = root / "data"
     (out / "series").mkdir(parents=True, exist_ok=True)
-    summary = []
-    for m in markets:
-        (out / "series" / f"{m['id']}.json").write_text(
-            json.dumps({"id": m["id"], "updated": now, "series": m.get("series", {})},
-                       separators=(",", ":")))
-        s = {k: v for k, v in m.items() if k != "series"}
-        day = m.get("series", {}).get("1D") or []
-        s["spark"] = [c[4] for c in day][-96:]
-        summary.append(s)
-    old_file.write_text(json.dumps(
-        {"updated": now, "source": "Yahoo Finance (delayed), Binance (live BTC)",
-         "markets": summary}, separators=(",", ":")))
-    print(f"OK {sum(m['ok'] for m in markets)}/{len(markets)} markets")
+    now = int(time.time())
+    summary, ok = [], 0
+
+    for mid, sym, hu, en, group, dec, words in MARKETS:
+        entry = {"id": mid, "symbol": sym, "name": {"hu": hu, "en": en},
+                 "group": group, "decimals": dec, "keywords": words}
+        live = published(mid)
+        series = dict(live.get("series", {}))
+        long_at = live.get("long_at", 0)
+        refresh_long = now - long_at > LONG_TTL or not all(series.get(r) for r in ("1Y", "5Y"))
+        try:
+            for rid, (rng, itv, is_long) in RANGES.items():
+                if is_long and not refresh_long:
+                    continue
+                res = chart(sym, rng, itv)
+                series[rid] = candles(res)
+                if rid == "1D":
+                    m = res["meta"]
+                    entry.update({
+                        "price": m.get("regularMarketPrice"),
+                        "prevClose": m.get("chartPreviousClose") or m.get("previousClose"),
+                        "currency": m.get("currency"),
+                        "marketTime": m.get("regularMarketTime"),
+                        "dayHigh": m.get("regularMarketDayHigh"),
+                        "dayLow": m.get("regularMarketDayLow"),
+                        "yearHigh": m.get("fiftyTwoWeekHigh"),
+                        "yearLow": m.get("fiftyTwoWeekLow"),
+                    })
+                time.sleep(0.3)
+            if refresh_long:
+                long_at = now
+            entry["ok"] = True
+            ok += 1
+        except Exception as e:  # keep the last published numbers instead of a blank card
+            print(f"WARN {sym}: {e}")
+            entry["ok"] = False
+            try:
+                prev = {m["id"]: m for m in get_json(f"{SITE}/data/markets.json", 10)["markets"]}
+                if mid in prev:
+                    entry.update({k: v for k, v in prev[mid].items() if k not in ("ok", "spark")})
+            except Exception:
+                pass
+
+        (out / "series" / f"{mid}.json").write_text(json.dumps(
+            {"id": mid, "updated": now, "long_at": long_at, "series": series}, separators=(",", ":")))
+        entry["spark"] = [c[4] for c in series.get("1D") or []][-96:]
+        summary.append(entry)
+
+    (out / "markets.json").write_text(json.dumps(
+        {"updated": now, "source": "Yahoo Finance (delayed), Binance (live BTC)", "markets": summary},
+        separators=(",", ":")))
+    print(f"OK {ok}/{len(MARKETS)} markets")
 
 
 if __name__ == "__main__":
-
     main()

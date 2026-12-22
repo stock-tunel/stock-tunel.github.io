@@ -15,6 +15,7 @@
       updated: (t) => `Frissítve: ${t}`, stale: "Az adatok régebbiek a szokásosnál",
       loadErr: "Az adatok most nem érhetők el, újrapróbálom…", loading: "Diagram betöltése…",
       noNews: "Még nincs hír.", count: (n) => `${n} piac`,
+      empty: (q) => `Nincs „${q}” nevű piac a listán.`, tryThese: "Próbáld ezeket:", top: "Legnagyobb nyertesek és vesztesek",
     },
     en: {
       markets: "Markets", search: "Search: Bitcoin, gold, EUR…", live: "LIVE",
@@ -28,6 +29,7 @@
       updated: (t) => `Updated: ${t}`, stale: "Data is older than usual",
       loadErr: "Data unavailable right now, retrying…", loading: "Loading chart…",
       noNews: "No news yet.", count: (n) => `${n} markets`,
+      empty: (q) => `No market called “${q}” on the list.`, tryThese: "Try these:", top: "Biggest gainers and losers",
     },
   };
 
@@ -49,6 +51,7 @@
   const pct = (v) => v == null || isNaN(v) ? "–"
     : (v > 0 ? "+" : v < 0 ? "−" : "") + new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(v)) + "%";
 
+  const cur = (c) => (c === "USX" ? "USc" : c || "");
   function priceOf(m) { return state.live[m.id]?.price ?? m.price; }
   function changeOf(m) {
     const p = priceOf(m), base = m.prevClose;
@@ -108,6 +111,7 @@
         <span class="pill ${c.dir}">${pct(c.pct)}</span></span>`;
     }).join("");
     $("tape").innerHTML = items + items; // doubled for a seamless loop
+    $("tape").style.animationDuration = `${Math.max(40, state.markets.length * 6)}s`;
   }
 
   function renderChips() {
@@ -116,16 +120,24 @@
       `<button type="button" class="chip" data-group="${g}" aria-pressed="${state.group === g}">${t(g)}</button>`).join("");
   }
 
+  const fold = (s) => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const hay = (m) => fold([m.name.hu, m.name.en, m.symbol, m.keywords || "", I18N.hu[m.group], I18N.en[m.group]].join(" "));
   function visible() {
-    const q = state.query.trim().toLowerCase();
+    const q = fold(state.query.trim());
     return state.markets.filter((m) =>
       (state.group === "all" || m.group === state.group) &&
-      (!q || [m.name.hu, m.name.en, m.symbol, t(m.group)].join(" ").toLowerCase().includes(q)));
+      (!q || q.split(/\s+/).every((w) => hay(m).includes(w))));
   }
 
   function renderList(prev = {}) {
     const ms = visible();
     $("count").textContent = t("count", ms.length);
+    if (!ms.length) {
+      const picks = ["coffee", "gold", "aapl", "otp", "btc", "wti"].filter((id) => state.byId[id]);
+      $("list").innerHTML = `<li class="empty"><p>${esc(t("empty", state.query.trim()))}</p><p>${t("tryThese")}</p>
+        <div class="sugg">${picks.map((id) => `<button type="button" class="chip" data-pick="${id}">${state.byId[id].name[state.lang]}</button>`).join("")}</div></li>`;
+      return;
+    }
     $("list").innerHTML = ms.map((m) => {
       const c = changeOf(m);
       return `<li class="row" role="option" tabindex="0" data-id="${m.id}" aria-selected="${m.id === state.selected}">
@@ -180,7 +192,7 @@
     const c = changeOf(m);
     $("qGroup").textContent = t(m.group);
     $("qName").textContent = m.name[state.lang];
-    $("qSym").textContent = `${m.symbol}${m.currency ? " · " + m.currency : ""}`;
+    $("qSym").textContent = `${m.symbol}${m.currency ? " · " + cur(m.currency) : ""}`;
     $("qPrice").textContent = fmt(priceOf(m), m.decimals);
     $("qChg").className = "chg " + c.dir;
     $("qChg").textContent = c.abs == null ? "" : `${c.abs > 0 ? "+" : c.abs < 0 ? "−" : ""}${fmt(Math.abs(c.abs), m.decimals)}  ${pct(c.pct)}`;
@@ -189,7 +201,7 @@
     const open = day[0]?.[1];
     $("stats").innerHTML = [
       ["open", fmt(open, m.decimals)], ["high", fmt(m.dayHigh, m.decimals)],
-      ["low", fmt(m.dayLow, m.decimals)], ["prev", fmt(m.prevClose, m.decimals)], ["cur", m.currency || "–"],
+      ["low", fmt(m.dayLow, m.decimals)], ["prev", fmt(m.prevClose, m.decimals)], ["cur", cur(m.currency) || "–"],
     ].map(([k, v]) => `<div><dt>${t(k)}</dt><dd>${v}</dd></div>`).join("");
     const lo = m.yearLow, hi = m.yearHigh, p = priceOf(m);
     if (lo != null && hi != null && hi > lo && p != null) {
@@ -206,6 +218,7 @@
   function renderMovers() {
     const rows = state.markets.map((m) => ({ m, c: changeOf(m) })).filter((r) => r.c.pct != null)
       .sort((a, b) => b.c.pct - a.c.pct);
+    if (rows.length > 10) rows.splice(5, rows.length - 10);
     const max = Math.max(0.5, ...rows.map((r) => Math.abs(r.c.pct)));
     $("movers").innerHTML = rows.map(({ m, c }) => `<div class="bar-row" data-id="${m.id}">
       <span>${m.name[state.lang]}</span>
@@ -354,8 +367,9 @@
   }
 
   document.addEventListener("click", (e) => {
-    const el = e.target.closest("[data-id],[data-range],[data-type],[data-group],[data-lang]");
+    const el = e.target.closest("[data-id],[data-range],[data-type],[data-group],[data-lang],[data-pick]");
     if (!el) return;
+    if (el.dataset.pick) { state.query = ""; $("search").value = ""; state.group = "all"; renderChips(); renderList(); select(el.dataset.pick); return; }
     if (el.dataset.lang) { state.lang = el.dataset.lang; localStorage.setItem("st-lang", state.lang); applyLang(); }
     else if (el.dataset.range) { state.range = el.dataset.range; renderControls(); renderChart(); }
     else if (el.dataset.type) { state.type = el.dataset.type; renderControls(); renderChart(); }
