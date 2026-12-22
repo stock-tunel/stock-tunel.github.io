@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STOCK TUNEL · Piacfigyelő</title>
+<meta name="description" content="STOCK TUNEL: devizák, részvények, nyersanyagok és Bitcoin egy helyen, élő grafikonokkal.">
+<meta name="theme-color" content="#0a0f1c">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="tape" aria-label="Árszalag">
+  <div class="tape-track" id="tape"></div>
+</div>
+
+<header class="top">
+  <a class="brand" href="./" aria-label="STOCK TUNEL kezdőlap">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <rect x="2" y="2" width="36" height="36" rx="3" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".35"/>
+      <rect x="9" y="9" width="22" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".65"/>
+      <path d="M14 26 L19 20 L22 23 L27 15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span class="brand-word">STOCK<span>TUNEL</span></span>
+  </a>
+  <div class="status" id="status" aria-live="polite">
+    <span class="dot" id="statusDot"></span><span id="statusText">Betöltés…</span>
+  </div>
+  <div class="top-right">
+    <span class="clock" id="clock"></span>
+    <div class="lang" role="group" aria-label="Nyelv">
+      <button type="button" data-lang="hu" aria-pressed="true">HU</button>
+      <button type="button" data-lang="en" aria-pressed="false">EN</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="watch panel" aria-labelledby="watchTitle">
+    <div class="panel-head">
+      <h2 id="watchTitle" data-i18n="markets">Piacok</h2>
+      <span class="count" id="count"></span>
+    </div>
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="search" type="search" autocomplete="off" data-i18n-ph="search" placeholder="Keresés: Bitcoin, arany, EUR…">
+    </label>
+    <div class="chips" id="chips" role="group" aria-label="Csoport"></div>
+    <ul class="list" id="list"></ul>
+  </aside>
+
+  <section class="stage">
+    <div class="panel chart-panel">
+      <div class="quote">
+        <div class="quote-id">
+          <span class="tag" id="qGroup"></span>
+          <h1 id="qName">–</h1>
+          <span class="sym" id="qSym"></span>
+        </div>
+        <div class="quote-px">
+          <span class="px" id="qPrice">–</span>
+          <span class="chg" id="qChg"></span>
+          <span class="live" id="qLive" hidden data-i18n="live">ÉLŐ</span>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="seg" id="ranges" role="group" aria-label="Időtáv"></div>
+        <div class="seg" id="types" role="group" aria-label="Diagram típusa"></div>
+      </div>
+      <div class="chart" id="chart" role="img" aria-label="Árfolyam-diagram"></div>
+      <dl class="stats" id="stats"></dl>
+      <div class="range52" id="range52" hidden>
+        <span class="r52-label" data-i18n="range52">52 hetes sáv</span>
+        <span class="r52-lo" id="r52lo"></span>
+        <div class="r52-bar"><div class="r52-fill" id="r52fill"></div><div class="r52-pin" id="r52pin"></div></div>
+        <span class="r52-hi" id="r52hi"></span>
+      </div>
+    </div>
+
+    <div class="lower">
+      <div class="panel movers">
+        <div class="panel-head"><h2 data-i18n="movers">Napi mozgás</h2></div>
+        <div class="bars" id="movers"></div>
+      </div>
+      <div class="panel news">
+        <div class="panel-head"><h2 data-i18n="news">Hírek</h2></div>
+        <div id="news"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p data-i18n="disclaimer">Oktatási bemutató, nem befektetési tanács.</p>
+  <p class="src" data-i18n="source">Adatok: Yahoo Finance (a tőzsdei árak kb. 15 perc késéssel), Binance (élő Bitcoin).</p>
+  <p class="copy">© 2026 STOCK TUNEL</p>
+</footer>
+
+<script src="vendor/lightweight-charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
