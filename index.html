@@ -30,6 +30,7 @@
   </div>
   <div class="top-right">
     <span class="clock" id="clock"></span>
+    <button type="button" class="login-btn" id="loginBtn" data-i18n="login">Belépés</button>
     <div class="lang" role="group" aria-label="Nyelv">
       <button type="button" data-lang="hu" aria-pressed="true">HU</button>
       <button type="button" data-lang="en" aria-pressed="false">EN</button>
@@ -85,7 +86,19 @@
         <div class="bars" id="movers"></div>
       </div>
       <div class="panel news">
-        <div class="panel-head"><h2 data-i18n="news">Hírek</h2></div>
+        <div class="panel-head"><h2 data-i18n="news">Hírfal</h2><span class="count" id="who"></span></div>
+        <form class="composer" id="composer" hidden>
+          <input id="postTitle" maxlength="120" autocomplete="off" data-i18n-ph="titlePh" placeholder="Cím">
+          <textarea id="postText" maxlength="2000" rows="3" data-i18n-ph="textPh" placeholder="Mi történt a piacon?"></textarea>
+          <div class="composer-row">
+            <label class="file-btn"><input id="postImg" type="file" accept="image/*" hidden><span data-i18n="addImg">Kép hozzáadása</span></label>
+            <img id="imgPrev" alt="" hidden>
+            <button type="button" class="link" id="imgClear" hidden data-i18n="removeImg">Kép törlése</button>
+            <button type="submit" class="primary" id="postBtn" data-i18n="publish">Közzététel</button>
+          </div>
+          <p class="note" data-i18n="maskNote">E-mail címet, telefonszámot és hasonló személyes adatot a fal automatikusan kitakar.</p>
+          <p class="msg" id="postMsg" role="status"></p>
+        </form>
         <div id="news"></div>
       </div>
     </div>
@@ -97,6 +110,19 @@
   <p class="src" data-i18n="source">Adatok: Yahoo Finance (a tőzsdei árak kb. 15 perc késéssel), Binance (élő Bitcoin).</p>
   <p class="copy">© 2026 STOCK TUNEL</p>
 </footer>
+
+<dialog id="loginDlg" aria-labelledby="loginTitle">
+  <form method="dialog" id="loginForm">
+    <h2 id="loginTitle" data-i18n="loginTitle">Belépés a hírfalhoz</h2>
+    <p data-i18n="loginHelp">Csak a hírfal szerkesztői léphetnek be. Olvasni mindenki tudja.</p>
+    <input id="code" type="password" inputmode="numeric" autocomplete="off" data-i18n-ph="codePh" placeholder="Belépési kód">
+    <p class="msg" id="loginMsg" role="status"></p>
+    <div class="dlg-row">
+      <button type="button" class="link" id="loginCancel" data-i18n="cancel">Mégse</button>
+      <button type="submit" class="primary" data-i18n="login">Belépés</button>
+    </div>
+  </form>
+</dialog>
 
 <script src="vendor/lightweight-charts.js"></script>
 <script src="app.js"></script>

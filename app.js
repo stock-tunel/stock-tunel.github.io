@@ -5,7 +5,7 @@
   const I18N = {
     hu: {
       markets: "Piacok", search: "Keresés: Bitcoin, arany, EUR…", live: "ÉLŐ",
-      movers: "Napi mozgás", news: "Hírek", range52: "52 hetes sáv",
+      movers: "Napi mozgás", range52: "52 hetes sáv",
       disclaimer: "Oktatási bemutató, nem befektetési tanács.",
       source: "Adatok: Yahoo Finance (a tőzsdei árak kb. 15 perc késéssel), Binance (élő Bitcoin).",
       all: "Mind", fx: "Deviza", index: "Index", stock: "Részvény", crypto: "Kripto", commodity: "Nyersanyag",
@@ -15,11 +15,18 @@
       updated: (t) => `Frissítve: ${t}`, stale: "Az adatok régebbiek a szokásosnál",
       loadErr: "Az adatok most nem érhetők el, újrapróbálom…", loading: "Diagram betöltése…",
       noNews: "Még nincs hír.", count: (n) => `${n} piac`,
+      login: "Belépés", logout: "Kilépés", loginTitle: "Belépés a hírfalhoz",
+      loginHelp: "Csak a hírfal szerkesztői léphetnek be. Olvasni mindenki tudja.", codePh: "Belépési kód", cancel: "Mégse",
+      wrongCode: "Hibás kód.", tooMany: "Túl sok próbálkozás, várj 15 percet.", netErr: "Nem sikerült elérni a hírfalat.",
+      titlePh: "Cím", textPh: "Mi történt a piacon?", addImg: "Kép hozzáadása", removeImg: "Kép törlése", publish: "Közzététel",
+      maskNote: "E-mail címet, telefonszámot és hasonló személyes adatot a fal automatikusan kitakar.",
+      posted: "Közzétéve.", postErr: "Nem sikerült közzétenni.", del: "Törlés", delAsk: "Biztosan törlöd ezt a bejegyzést?",
+      loggedAs: (n) => `Belépve: ${n}`, imgBig: "A kép túl nagy.", news: "Hírfal",
       empty: (q) => `Nincs „${q}” nevű piac a listán.`, tryThese: "Próbáld ezeket:", top: "Legnagyobb nyertesek és vesztesek",
     },
     en: {
       markets: "Markets", search: "Search: Bitcoin, gold, EUR…", live: "LIVE",
-      movers: "Daily moves", news: "News", range52: "52-week range",
+      movers: "Daily moves", range52: "52-week range",
       disclaimer: "Educational demo, not investment advice.",
       source: "Data: Yahoo Finance (exchange prices delayed ~15 min), Binance (live Bitcoin).",
       all: "All", fx: "FX", index: "Index", stock: "Stock", crypto: "Crypto", commodity: "Commodity",
@@ -29,6 +36,13 @@
       updated: (t) => `Updated: ${t}`, stale: "Data is older than usual",
       loadErr: "Data unavailable right now, retrying…", loading: "Loading chart…",
       noNews: "No news yet.", count: (n) => `${n} markets`,
+      login: "Sign in", logout: "Sign out", loginTitle: "Sign in to the wall",
+      loginHelp: "Only the wall's editors can sign in. Everyone can read it.", codePh: "Access code", cancel: "Cancel",
+      wrongCode: "Wrong code.", tooMany: "Too many attempts, wait 15 minutes.", netErr: "Could not reach the wall.",
+      titlePh: "Title", textPh: "What happened in the markets?", addImg: "Add image", removeImg: "Remove image", publish: "Publish",
+      maskNote: "Email addresses, phone numbers and similar personal data are masked automatically.",
+      posted: "Published.", postErr: "Could not publish.", del: "Delete", delAsk: "Delete this post?",
+      loggedAs: (n) => `Signed in: ${n}`, imgBig: "The image is too large.", news: "News wall",
       empty: (q) => `No market called “${q}” on the list.`, tryThese: "Try these:", top: "Biggest gainers and losers",
     },
   };
@@ -333,16 +347,124 @@
     ws.onclose = () => { delete state.live.btc; setTimeout(connectLive, 5000); };
   }
 
-  /* news: plain file in the repository, no personal data */
+  /* ── news wall: static notes + posts from the wall API ───────── */
+  const WALL = "https://stocktunel-fal.stock-tunel.workers.dev";
+  const auth = { token: localStorage.getItem("st-token"), name: localStorage.getItem("st-name"), role: localStorage.getItem("st-role") };
+  let staticNews = [], wallPosts = [];
+
   async function loadNews() {
     try {
       const r = await fetch(`data/hirek.json?t=${Math.floor(Date.now() / 300000)}`);
-      const items = (await r.json()).items || [];
-      $("news").innerHTML = items.length ? items.map((n) => `<article><time>${new Date(n.date).toLocaleDateString(locale(), { year: "numeric", month: "long", day: "numeric" })}</time>
-        <h3>${esc(n.title[state.lang] || n.title.hu)}</h3><p>${esc(n.text[state.lang] || n.text.hu)}</p></article>`).join("")
-        : `<p>${t("noNews")}</p>`;
-    } catch { $("news").innerHTML = `<p>${t("noNews")}</p>`; }
+      staticNews = ((await r.json()).items || []).map((n) => ({ static: true, at: Date.parse(n.date), title: n.title, text: n.text }));
+    } catch { staticNews = []; }
+    try {
+      const r = await fetch(`${WALL}/posts`, { cache: "no-store" });
+      if (r.ok) wallPosts = await r.json();
+    } catch { /* wall offline: static notes still show */ }
+    renderNews();
   }
+
+  function renderNews() {
+    const items = [...wallPosts, ...staticNews].sort((a, b) => b.at - a.at);
+    const date = (ms) => new Date(ms).toLocaleString(locale(), { year: "numeric", month: "long", day: "numeric", ...(ms % 86400000 ? { hour: "2-digit", minute: "2-digit" } : {}) });
+    $("news").innerHTML = items.length ? items.map((n) => {
+      const title = n.static ? (n.title[state.lang] || n.title.hu) : n.title;
+      const text = n.static ? (n.text[state.lang] || n.text.hu) : n.text;
+      const canDel = !n.static && auth.token && (auth.role === "dadu" || n.author === auth.name);
+      return `<article><div class="meta"><time>${date(n.at)}</time>${n.author ? `<span class="author">${esc(n.author)}</span>` : ""}
+        ${canDel ? `<button type="button" class="link del" data-del="${esc(n.id)}">${t("del")}</button>` : ""}</div>
+        ${title ? `<h3>${esc(title)}</h3>` : ""}${text ? `<p>${esc(text)}</p>` : ""}
+        ${n.img ? `<img class="post-img" loading="lazy" alt="" src="${WALL}/img/${encodeURIComponent(n.id)}">` : ""}</article>`;
+    }).join("") : `<p>${t("noNews")}</p>`;
+  }
+
+  function renderAuth() {
+    const on = !!auth.token;
+    $("composer").hidden = !on;
+    $("who").textContent = on ? t("loggedAs", auth.name) : "";
+    $("loginBtn").textContent = on ? t("logout") : t("login");
+  }
+
+  async function doLogin(code) {
+    $("loginMsg").textContent = "";
+    try {
+      const r = await fetch(`${WALL}/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+      const d = await r.json();
+      if (!r.ok) { $("loginMsg").textContent = r.status === 429 ? t("tooMany") : t("wrongCode"); return false; }
+      Object.assign(auth, { token: d.token, name: d.name, role: d.role });
+      localStorage.setItem("st-token", d.token); localStorage.setItem("st-name", d.name); localStorage.setItem("st-role", d.role);
+      renderAuth(); renderNews();
+      return true;
+    } catch { $("loginMsg").textContent = t("netErr"); return false; }
+  }
+  function logout() {
+    ["st-token", "st-name", "st-role"].forEach((k) => localStorage.removeItem(k));
+    Object.assign(auth, { token: null, name: null, role: null });
+    renderAuth(); renderNews();
+  }
+
+  let pendingImg = null;
+  function shrink(file) { // re-encode in the browser: max 1600 px, JPEG; drops EXIF/GPS too
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        res(c.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = rej;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  async function publish(e) {
+    e.preventDefault();
+    const body = { title: $("postTitle").value, text: $("postText").value, image: pendingImg };
+    $("postBtn").disabled = true; $("postMsg").textContent = "";
+    try {
+      const r = await fetch(`${WALL}/posts`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${auth.token}` }, body: JSON.stringify(body) });
+      if (r.status === 401) { logout(); return; }
+      if (!r.ok) { $("postMsg").textContent = r.status === 413 ? t("imgBig") : t("postErr"); return; }
+      wallPosts.unshift(await r.json());
+      $("postTitle").value = ""; $("postText").value = ""; clearImg();
+      $("postMsg").textContent = t("posted");
+      renderNews();
+    } catch { $("postMsg").textContent = t("netErr"); }
+    finally { $("postBtn").disabled = false; }
+  }
+  function clearImg() { pendingImg = null; $("postImg").value = ""; $("imgPrev").hidden = true; $("imgClear").hidden = true; }
+
+  async function delPost(id) {
+    if (!confirm(t("delAsk"))) return;
+    const r = await fetch(`${WALL}/posts/${encodeURIComponent(id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${auth.token}` } }).catch(() => null);
+    if (r?.status === 401) return logout();
+    if (r?.ok) { wallPosts = wallPosts.filter((p) => p.id !== id); renderNews(); }
+  }
+
+  $("loginBtn").addEventListener("click", () => {
+    if (auth.token) return logout();
+    $("code").value = ""; $("loginMsg").textContent = "";
+    $("loginDlg").showModal(); $("code").focus();
+  });
+  $("loginCancel").addEventListener("click", () => $("loginDlg").close());
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (await doLogin($("code").value.trim())) $("loginDlg").close();
+  });
+  $("composer").addEventListener("submit", publish);
+  $("postImg").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      pendingImg = await shrink(f);
+      $("imgPrev").src = pendingImg; $("imgPrev").hidden = false; $("imgClear").hidden = false;
+    } catch { clearImg(); }
+  });
+  $("imgClear").addEventListener("click", clearImg);
+  $("news").addEventListener("click", (e) => { const b = e.target.closest("[data-del]"); if (b) delPost(b.dataset.del); });
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   /* ── i18n + events ────────────────────────── */
@@ -354,6 +476,7 @@
     if (chart) chart.applyOptions({ localization: { locale: locale() } });
     renderControls();
     if (state.markets.length) { renderAll(); setStatus(); renderChart(); }
+    renderAuth();
     loadNews();
   }
 
@@ -395,4 +518,5 @@
   setInterval(tickClock, 1000);
   setInterval(() => loadSummary().then(() => { delete state.series[state.selected]; renderChart(); }), 120000);
   setInterval(setStatus, 30000);
+  setInterval(loadNews, 60000);
 })();
