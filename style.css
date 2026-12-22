@@ -232,6 +232,10 @@ dialog h2 { margin: 0 0 6px; font: 900 26px/1.1 var(--display); letter-spacing: 
 dialog p { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
 .dlg-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
 
+.wall-login { margin-left: 12px; background: var(--amber); color: #1a1205; border: 0; border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.wall-login:hover { filter: brightness(1.1); }
+.login-btn { color: var(--text); border-color: var(--amber); }
+
 /* ── responsive ──────────────────────────────── */
 @media (max-width: 1000px) {
   .layout { grid-template-columns: 1fr; }

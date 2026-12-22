@@ -15,7 +15,7 @@
       updated: (t) => `Frissítve: ${t}`, stale: "Az adatok régebbiek a szokásosnál",
       loadErr: "Az adatok most nem érhetők el, újrapróbálom…", loading: "Diagram betöltése…",
       noNews: "Még nincs hír.", count: (n) => `${n} piac`,
-      login: "Belépés", logout: "Kilépés", loginTitle: "Belépés a hírfalhoz",
+      login: "Belépés", logout: "Kilépés", loginWrite: "Belépés az íráshoz", loginTitle: "Belépés a hírfalhoz",
       loginHelp: "Csak a hírfal szerkesztői léphetnek be. Olvasni mindenki tudja.", codePh: "Belépési kód", cancel: "Mégse",
       wrongCode: "Hibás kód.", tooMany: "Túl sok próbálkozás, várj 15 percet.", netErr: "Nem sikerült elérni a hírfalat.",
       titlePh: "Cím", textPh: "Mi történt a piacon?", addImg: "Kép hozzáadása", removeImg: "Kép törlése", publish: "Közzététel",
@@ -36,7 +36,7 @@
       updated: (t) => `Updated: ${t}`, stale: "Data is older than usual",
       loadErr: "Data unavailable right now, retrying…", loading: "Loading chart…",
       noNews: "No news yet.", count: (n) => `${n} markets`,
-      login: "Sign in", logout: "Sign out", loginTitle: "Sign in to the wall",
+      login: "Sign in", logout: "Sign out", loginWrite: "Sign in to post", loginTitle: "Sign in to the wall",
       loginHelp: "Only the wall's editors can sign in. Everyone can read it.", codePh: "Access code", cancel: "Cancel",
       wrongCode: "Wrong code.", tooMany: "Too many attempts, wait 15 minutes.", netErr: "Could not reach the wall.",
       titlePh: "Title", textPh: "What happened in the markets?", addImg: "Add image", removeImg: "Remove image", publish: "Publish",
@@ -383,6 +383,7 @@
     $("composer").hidden = !on;
     $("who").textContent = on ? t("loggedAs", auth.name) : "";
     $("loginBtn").textContent = on ? t("logout") : t("login");
+    $("wallLogin").textContent = on ? t("logout") : t("loginWrite");
   }
 
   async function doLogin(code) {
@@ -449,6 +450,7 @@
     $("code").value = ""; $("loginMsg").textContent = "";
     $("loginDlg").showModal(); $("code").focus();
   });
+  $("wallLogin").addEventListener("click", () => $("loginBtn").click());
   $("loginCancel").addEventListener("click", () => $("loginDlg").close());
   $("loginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
