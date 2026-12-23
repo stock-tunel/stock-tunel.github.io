@@ -2,24 +2,26 @@
 """Fetch market data for STOCK TUNEL.
 
 Writes data/markets.json (summary for the list) and data/series/<id>.json
-(chart candles). Runs in GitHub Actions every ~10 minutes and locally.
+(chart candles), then sends them to the site if --send is given. Run by a
+timer every 10 minutes.
 
 Source: Yahoo Finance public chart endpoint (no API key). Exchange data may
 be delayed (typically ~15 minutes). Bitcoin is also streamed live in the
 browser from Binance.
 
-Short ranges (1D, 1W, 1M) are refreshed on every run. Long ranges (1Y, 5Y)
-barely change, so they are reused from the currently published site for up
-to LONG_TTL seconds; this keeps the request count low.
+The day chart is refreshed on every run, the longer ones less often (see
+RANGES); this keeps the request count low. If a market fails, its last good
+numbers stay.
 """
 import json
+import sys
 import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SITE = "https://stock-tunel.github.io"
-LONG_TTL = 6 * 3600
+SITE = "https://stocktunel.stock-tunel.workers.dev"
+KEY = Path.home() / ".config/stocktunel/data.key"
 
 # id, Yahoo symbol, name HU, name EN, group, decimals, extra search words
 MARKETS = [
@@ -67,12 +69,12 @@ MARKETS = [
     ("corn", "ZC=F", "Kukorica", "Corn", "commodity", 2, "corn gabona"),
 ]
 
-RANGES = {  # chart range id -> (Yahoo range, Yahoo interval, long?)
-    "1D": ("1d", "5m", False),
-    "1W": ("5d", "30m", False),
-    "1M": ("1mo", "1h", False),
-    "1Y": ("1y", "1d", True),
-    "5Y": ("5y", "1wk", True),
+RANGES = {  # chart range id -> (Yahoo range, Yahoo interval, refresh after seconds)
+    "1D": ("1d", "5m", 0),
+    "1W": ("5d", "30m", 3500),
+    "1M": ("1mo", "1h", 3500),
+    "1Y": ("1y", "1d", 6 * 3600),
+    "5Y": ("5y", "1wk", 6 * 3600),
 }
 
 UA = "Mozilla/5.0"  # Yahoo rejects some long browser strings and curl-like agents
@@ -107,34 +109,51 @@ def candles(res):
     return out
 
 
-def published(mid):
-    """Series currently live on the site, used to reuse long ranges."""
+def load(path, default):
     try:
-        return get_json(f"{SITE}/data/series/{mid}.json?t={int(time.time())}", timeout=10)
-    except Exception:
-        return {}
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, obj):
+    """Write through a temporary file, so an interrupted run leaves no broken file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, separators=(",", ":")))
+    tmp.replace(path)
+
+
+def send(out):
+    files = {f"data/{f.relative_to(out).as_posix()}": f.read_text()
+             for f in [out / "markets.json"] + [out / "series" / f"{m[0]}.json" for m in MARKETS]}
+    req = urllib.request.Request(f"{SITE}/data", data=json.dumps(files).encode(), method="PUT", headers={
+        "User-Agent": UA, "Content-Type": "application/json", "Authorization": f"Bearer {KEY.read_text().strip()}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        print("SENT", json.load(r)["saved"], "files")
 
 
 def main():
-    root = Path(__file__).resolve().parent.parent
-    out = root / "data"
+    out = Path(__file__).resolve().parent.parent / "data"
     (out / "series").mkdir(parents=True, exist_ok=True)
     now = int(time.time())
+    before = {m["id"]: m for m in load(out / "markets.json", {}).get("markets", [])}
     summary, ok = [], 0
 
     for mid, sym, hu, en, group, dec, words in MARKETS:
-        entry = {"id": mid, "symbol": sym, "name": {"hu": hu, "en": en},
+        entry = {**before.get(mid, {}), "id": mid, "symbol": sym, "name": {"hu": hu, "en": en},
                  "group": group, "decimals": dec, "keywords": words}
-        live = published(mid)
-        series = dict(live.get("series", {}))
-        long_at = live.get("long_at", 0)
-        refresh_long = now - long_at > LONG_TTL or not all(series.get(r) for r in ("1Y", "5Y"))
+        path = out / "series" / f"{mid}.json"
+        old = load(path, {})
+        series, at = dict(old.get("series", {})), dict(old.get("at", {}))
         try:
-            for rid, (rng, itv, is_long) in RANGES.items():
-                if is_long and not refresh_long:
+            for rid, (rng, itv, ttl) in RANGES.items():
+                if series.get(rid) and now - at.get(rid, 0) < ttl:
                     continue
                 res = chart(sym, rng, itv)
-                series[rid] = candles(res)
+                fresh = candles(res)
+                if fresh or not series.get(rid):
+                    series[rid] = fresh
+                at[rid] = now
                 if rid == "1D":
                     m = res["meta"]
                     entry.update({
@@ -148,29 +167,21 @@ def main():
                         "yearLow": m.get("fiftyTwoWeekLow"),
                     })
                 time.sleep(0.3)
-            if refresh_long:
-                long_at = now
             entry["ok"] = True
             ok += 1
-        except Exception as e:  # keep the last published numbers instead of a blank card
+        except Exception as e:  # keep the last good numbers instead of a blank card
             print(f"WARN {sym}: {e}")
             entry["ok"] = False
-            try:
-                prev = {m["id"]: m for m in get_json(f"{SITE}/data/markets.json", 10)["markets"]}
-                if mid in prev:
-                    entry.update({k: v for k, v in prev[mid].items() if k not in ("ok", "spark")})
-            except Exception:
-                pass
-
-        (out / "series" / f"{mid}.json").write_text(json.dumps(
-            {"id": mid, "updated": now, "long_at": long_at, "series": series}, separators=(",", ":")))
+        save(path, {"id": mid, "updated": now, "at": at, "series": series})
         entry["spark"] = [c[4] for c in series.get("1D") or []][-96:]
         summary.append(entry)
 
-    (out / "markets.json").write_text(json.dumps(
-        {"updated": now, "source": "Yahoo Finance (delayed), Binance (live BTC)", "markets": summary},
-        separators=(",", ":")))
     print(f"OK {ok}/{len(MARKETS)} markets")
+    if not ok:  # nothing new: the page must not claim to be fresh
+        sys.exit(1)
+    save(out / "markets.json", {"updated": now, "source": "Yahoo Finance (delayed), Binance (live BTC)", "markets": summary})
+    if "--send" in sys.argv[1:]:
+        send(out)
 
 
 if __name__ == "__main__":
