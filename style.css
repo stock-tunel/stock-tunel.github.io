@@ -236,6 +236,9 @@ dialog p { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
 .wall-login:hover { filter: brightness(1.1); }
 .login-btn { color: var(--text); border-color: var(--amber); }
 
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font: 12px var(--mono); }
+.pager button:disabled { opacity: .35; cursor: default; }
+
 /* ── responsive ──────────────────────────────── */
 @media (max-width: 1000px) {
   .layout { grid-template-columns: 1fr; }

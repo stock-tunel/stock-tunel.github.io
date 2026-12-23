@@ -14,7 +14,7 @@
       open: "Nyitó", high: "Napi max.", low: "Napi min.", prev: "Előző zárás", cur: "Pénznem",
       updated: (t) => `Frissítve: ${t}`, stale: "Az adatok régebbiek a szokásosnál",
       loadErr: "Az adatok most nem érhetők el, újrapróbálom…", loading: "Diagram betöltése…",
-      noNews: "Még nincs hír.", count: (n) => `${n} piac`,
+      noNews: "Még nincs hír.", older: "Régebbi hírek", newer: "Újabb hírek", count: (n) => `${n} piac`,
       login: "Belépés", logout: "Kilépés", loginWrite: "Belépés az íráshoz", loginTitle: "Belépés a hírfalhoz",
       loginHelp: "Csak a hírfal szerkesztői léphetnek be. Olvasni mindenki tudja.", codePh: "Belépési kód", cancel: "Mégse",
       wrongCode: "Hibás kód.", tooMany: "Túl sok próbálkozás, várj 15 percet.", netErr: "Nem sikerült elérni a hírfalat.",
@@ -35,7 +35,7 @@
       open: "Open", high: "Day high", low: "Day low", prev: "Prev. close", cur: "Currency",
       updated: (t) => `Updated: ${t}`, stale: "Data is older than usual",
       loadErr: "Data unavailable right now, retrying…", loading: "Loading chart…",
-      noNews: "No news yet.", count: (n) => `${n} markets`,
+      noNews: "No news yet.", older: "Older news", newer: "Newer news", count: (n) => `${n} markets`,
       login: "Sign in", logout: "Sign out", loginWrite: "Sign in to post", loginTitle: "Sign in to the wall",
       loginHelp: "Only the wall's editors can sign in. Everyone can read it.", codePh: "Access code", cancel: "Cancel",
       wrongCode: "Wrong code.", tooMany: "Too many attempts, wait 15 minutes.", netErr: "Could not reach the wall.",
@@ -350,7 +350,8 @@
   /* ── news wall: static notes + posts from the wall API ───────── */
   const WALL = "https://stocktunel-fal.stock-tunel.workers.dev";
   const auth = { token: localStorage.getItem("st-token"), name: localStorage.getItem("st-name"), role: localStorage.getItem("st-role") };
-  let staticNews = [], wallPosts = [];
+  const PAGE = 5;
+  let staticNews = [], wallPosts = [], newsPage = 0;
 
   async function loadNews() {
     try {
@@ -365,7 +366,10 @@
   }
 
   function renderNews() {
-    const items = [...wallPosts, ...staticNews].sort((a, b) => b.at - a.at);
+    const all = [...wallPosts, ...staticNews].sort((a, b) => b.at - a.at);
+    const pages = Math.max(1, Math.ceil(all.length / PAGE));
+    newsPage = Math.min(newsPage, pages - 1);
+    const items = all.slice(newsPage * PAGE, (newsPage + 1) * PAGE);
     const date = (ms) => new Date(ms).toLocaleString(locale(), { year: "numeric", month: "long", day: "numeric", ...(ms % 86400000 ? { hour: "2-digit", minute: "2-digit" } : {}) });
     $("news").innerHTML = items.length ? items.map((n) => {
       const title = n.static ? (n.title[state.lang] || n.title.hu) : n.title;
@@ -376,6 +380,12 @@
         ${title ? `<h3>${esc(title)}</h3>` : ""}${text ? `<p>${esc(text)}</p>` : ""}
         ${n.img ? `<img class="post-img" loading="lazy" alt="" src="${WALL}/img/${encodeURIComponent(n.id)}">` : ""}</article>`;
     }).join("") : `<p>${t("noNews")}</p>`;
+    if (pages > 1) {
+      $("news").insertAdjacentHTML("beforeend", `<nav class="pager">
+        <button type="button" class="chip" data-page="-1"${newsPage ? "" : " disabled"}>${t("newer")}</button>
+        <span>${newsPage + 1} / ${pages}</span>
+        <button type="button" class="chip" data-page="1"${newsPage < pages - 1 ? "" : " disabled"}>${t("older")}</button></nav>`);
+    }
   }
 
   function renderAuth() {
@@ -430,6 +440,7 @@
       if (r.status === 401) { logout(); return; }
       if (!r.ok) { $("postMsg").textContent = r.status === 413 ? t("imgBig") : t("postErr"); return; }
       wallPosts.unshift(await r.json());
+      newsPage = 0;
       $("postTitle").value = ""; $("postText").value = ""; clearImg();
       $("postMsg").textContent = t("posted");
       renderNews();
@@ -466,7 +477,13 @@
     } catch { clearImg(); }
   });
   $("imgClear").addEventListener("click", clearImg);
-  $("news").addEventListener("click", (e) => { const b = e.target.closest("[data-del]"); if (b) delPost(b.dataset.del); });
+  $("news").addEventListener("click", (e) => { const b = e.target.closest("[data-del]"); if (b) return delPost(b.dataset.del);
+    const p = e.target.closest("[data-page]");
+    if (!p) return;
+    newsPage += Number(p.dataset.page);
+    renderNews();
+    $("news").scrollIntoView({ block: "nearest" });
+  });
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   /* ── i18n + events ────────────────────────── */
