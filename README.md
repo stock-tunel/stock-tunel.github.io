@@ -5,7 +5,7 @@ A market dashboard: currencies, an index, a stock, commodities and Bitcoin, with
 - Bitcoin streams live from Binance in the browser.
 - Everything else is fetched every 10 minutes by `scripts/fetch.py --send` (Yahoo Finance, exchange data delayed about 15 minutes).
 - Fixed news items live in `data/hirek.json`; posts live in the wall Worker.
-- Hosted on Cloudflare: https://stocktunel.stock-tunel.workers.dev (deploy script: `../stocktunel-fal/oldal_deploy.py`).
+- Two addresses, same site: https://stock-tunel.github.io (GitHub Pages, `.github/workflows/pages.yml` fetches the prices itself) and https://stocktunel.stock-tunel.workers.dev (Cloudflare).
 
 Educational demo, not investment advice.
 
