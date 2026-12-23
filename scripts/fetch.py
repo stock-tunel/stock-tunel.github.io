@@ -77,6 +77,7 @@ RANGES = {  # chart range id -> (Yahoo range, Yahoo interval, refresh after seco
     "5Y": ("5y", "1wk", 6 * 3600),
 }
 
+STALE = 6 * 86400  # a price older than this is not a price: longer than any holiday break
 UA = "Mozilla/5.0"  # Yahoo rejects some long browser strings and curl-like agents
 
 
@@ -107,6 +108,16 @@ def candles(res):
         out.append([t, round(o, 6), round(h, 6), round(l, 6), round(c, 6)])
     out.sort(key=lambda r: r[0])
     return out
+
+
+def last_close(symbol, now):
+    """Yahoo's "current price" can be frozen for years while its daily closes are right (RICHTER.BD):
+    build the quote from the last two daily candles instead."""
+    days = candles(chart(symbol, "1mo", "1d"))
+    if len(days) < 2 or now - days[-1][0] > STALE:
+        raise ValueError("no fresh price and no fresh daily close")
+    t, o, h, l, c = days[-1]
+    return {"price": c, "prevClose": days[-2][4], "marketTime": t, "dayOpen": o, "dayHigh": h, "dayLow": l, "closeOnly": True}
 
 
 def load(path, default):
@@ -156,6 +167,8 @@ def main():
                 at[rid] = now
                 if rid == "1D":
                     m = res["meta"]
+                    frozen = now - (m.get("regularMarketTime") or 0) > STALE
+                    daily = last_close(sym, now) if frozen else {"dayOpen": None, "closeOnly": False}
                     entry.update({
                         "price": m.get("regularMarketPrice"),
                         "prevClose": m.get("chartPreviousClose") or m.get("previousClose"),
@@ -165,15 +178,19 @@ def main():
                         "dayLow": m.get("regularMarketDayLow"),
                         "yearHigh": m.get("fiftyTwoWeekHigh"),
                         "yearLow": m.get("fiftyTwoWeekLow"),
+                        **daily,
                     })
                 time.sleep(0.3)
+            if entry.get("closeOnly") and series.get("1Y"):  # the frozen quote spoils the yearly range too
+                entry["yearHigh"] = max(c[2] for c in series["1Y"])
+                entry["yearLow"] = min(c[3] for c in series["1Y"])
             entry["ok"] = True
             ok += 1
         except Exception as e:  # keep the last good numbers instead of a blank card
             print(f"WARN {sym}: {e}")
             entry["ok"] = False
         save(path, {"id": mid, "updated": now, "at": at, "series": series})
-        entry["spark"] = [c[4] for c in series.get("1D") or []][-96:]
+        entry["spark"] = [c[4] for c in series.get("1M" if entry.get("closeOnly") else "1D") or []][-96:]
         summary.append(entry)
 
     print(f"OK {ok}/{len(MARKETS)} markets")

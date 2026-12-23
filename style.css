@@ -256,6 +256,13 @@ dialog p { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
   .chart { height: 320px; }
   .brand-word { font-size: 24px; }
 }
+@media (max-width: 410px) { /* narrow phones: the language switch must fit */
+  .top { gap: 10px; padding: 12px 10px; }
+  .top-right { gap: 8px; }
+  .brand { gap: 8px; }
+  .brand-mark { width: 28px; height: 28px; }
+  .brand-word { font-size: 20px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .tape-track { animation: none; }
   .live::before { animation: none; }

@@ -21,7 +21,7 @@
       titlePh: "Cím", textPh: "Mi történt a piacon?", addImg: "Kép hozzáadása", removeImg: "Kép törlése", publish: "Közzététel",
       maskNote: "E-mail címet, telefonszámot és hasonló személyes adatot a fal automatikusan kitakar.",
       posted: "Közzétéve.", postErr: "Nem sikerült közzétenni.", del: "Törlés", delAsk: "Biztosan törlöd ezt a bejegyzést?",
-      loggedAs: (n) => `Belépve: ${n}`, imgBig: "A kép túl nagy.", news: "Hírfal",
+      closeOn: (d) => `záróár, ${d}`, oldPrice: (d) => `régi ár, ${d}`, loggedAs: (n) => `Belépve: ${n}`, imgBig: "A kép túl nagy.", news: "Hírfal",
       empty: (q) => `Nincs „${q}” nevű piac a listán.`, tryThese: "Próbáld ezeket:", top: "Legnagyobb nyertesek és vesztesek",
     },
     en: {
@@ -42,7 +42,7 @@
       titlePh: "Title", textPh: "What happened in the markets?", addImg: "Add image", removeImg: "Remove image", publish: "Publish",
       maskNote: "Email addresses, phone numbers and similar personal data are masked automatically.",
       posted: "Published.", postErr: "Could not publish.", del: "Delete", delAsk: "Delete this post?",
-      loggedAs: (n) => `Signed in: ${n}`, imgBig: "The image is too large.", news: "News wall",
+      closeOn: (d) => `closing price, ${d}`, oldPrice: (d) => `old price, ${d}`, loggedAs: (n) => `Signed in: ${n}`, imgBig: "The image is too large.", news: "News wall",
       empty: (q) => `No market called “${q}” on the list.`, tryThese: "Try these:", top: "Biggest gainers and losers",
     },
   };
@@ -67,6 +67,10 @@
 
   const cur = (c) => (c === "USX" ? "USc" : c || "");
   function priceOf(m) { return state.live[m.id]?.price ?? m.price; }
+  /* some markets only have daily closes; an old price is never shown as if it were fresh */
+  const isOld = (m) => Date.now() / 1000 - (m.marketTime || 0) > 6 * 86400;
+  const dayOf = (m) => new Date(m.marketTime * 1000).toLocaleDateString(locale(), { month: "short", day: "numeric" });
+  const noteOf = (m) => state.live[m.id] || !m.marketTime ? "" : isOld(m) ? t("oldPrice", dayOf(m)) : m.closeOnly ? t("closeOn", dayOf(m)) : "";
   function changeOf(m) {
     const p = priceOf(m), base = m.prevClose;
     if (p == null || !base) return { abs: null, pct: null, dir: "" };
@@ -206,13 +210,13 @@
     const c = changeOf(m);
     $("qGroup").textContent = t(m.group);
     $("qName").textContent = m.name[state.lang];
-    $("qSym").textContent = `${m.symbol}${m.currency ? " · " + cur(m.currency) : ""}`;
+    $("qSym").textContent = `${m.symbol}${m.currency ? " · " + cur(m.currency) : ""}${noteOf(m) ? " · " + noteOf(m) : ""}`;
     $("qPrice").textContent = fmt(priceOf(m), m.decimals);
     $("qChg").className = "chg " + c.dir;
     $("qChg").textContent = c.abs == null ? "" : `${c.abs > 0 ? "+" : c.abs < 0 ? "−" : ""}${fmt(Math.abs(c.abs), m.decimals)}  ${pct(c.pct)}`;
     $("qLive").hidden = !(m.id === "btc" && state.live.btc);
     const day = state.series[m.id]?.data?.["1D"] || [];
-    const open = day[0]?.[1];
+    const open = m.dayOpen ?? day[0]?.[1];
     $("stats").innerHTML = [
       ["open", fmt(open, m.decimals)], ["high", fmt(m.dayHigh, m.decimals)],
       ["low", fmt(m.dayLow, m.decimals)], ["prev", fmt(m.prevClose, m.decimals)], ["cur", cur(m.currency) || "–"],
@@ -230,7 +234,7 @@
   }
 
   function renderMovers() {
-    const rows = state.markets.map((m) => ({ m, c: changeOf(m) })).filter((r) => r.c.pct != null)
+    const rows = state.markets.map((m) => ({ m, c: changeOf(m) })).filter((r) => r.c.pct != null && !isOld(r.m) && !r.m.closeOnly)
       .sort((a, b) => b.c.pct - a.c.pct);
     if (rows.length > 10) rows.splice(5, rows.length - 10);
     const max = Math.max(0.5, ...rows.map((r) => Math.abs(r.c.pct)));
@@ -283,7 +287,7 @@
     try { all = await loadSeries(m.id); } catch { if (ld) ld.textContent = t("loadErr"); return; }
     if (ld) ld.remove();
     if (state.byId[state.selected] !== m) return; // user moved on
-    const rows = (all[state.range] || []).slice();
+    const rows = (all[state.range === "1D" && m.closeOnly ? "1W" : state.range] || []).slice(); // no intraday data: the last days instead
     if (mainSeries) { chart.removeSeries(mainSeries); mainSeries = null; prevLine = null; }
     const pf = { type: "price", precision: m.decimals, minMove: 1 / 10 ** m.decimals };
     if (state.type === "candle") {
@@ -300,7 +304,7 @@
       });
       mainSeries.setData(rows.map(([time, , , , close]) => ({ time, value: close })));
     }
-    if (state.range === "1D" && m.prevClose) {
+    if (state.range === "1D" && m.prevClose && !m.closeOnly) {
       prevLine = mainSeries.createPriceLine({ price: m.prevClose, color: COLORS.muted, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: t("prev") });
     }
     chart.timeScale().fitContent();
